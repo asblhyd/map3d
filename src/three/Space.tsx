@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { DEFAULT_AREA, DEFAULT_CENTER, NamedBuilding, ORIGIN, START_VIEW, useAreaStore } from "@/state/areaStore";
 import { saveLastView } from "@/state/lastView";
 import { useViewStore } from "@/state/viewStore";
+import { useLocalStore } from "@/state/localStore";
 import { useContribStore } from "@/state/contribStore";
 import { LEVELS } from "./tiles/levels";
 import { SCENE_COLORS, TileManager } from "./tiles/TileManager";
@@ -12,6 +13,10 @@ import { useThemeStore } from "@/state/theme";
 import { fromScene, makeOrigin, toScene } from "./tiles/geo";
 import { fetchOverlayIndex, primeOverlayIndex } from "@/api/overlay";
 import { ReviewOverlay } from "./edit/ReviewOverlay";
+import { LocalBuildings } from "./edit/LocalBuildings";
+import { floorViewPose, keyMove, lookAround } from "./edit/floorView";
+import { LocalPins } from "./edit/LocalPins";
+import { LocalPodium } from "./edit/LocalPodium";
 import { EditLayer } from "./edit/EditLayer";
 import { Gizmo } from "./edit/Gizmo";
 import { EditInput } from "./edit/EditInput";
@@ -41,6 +46,11 @@ tileManager.onReplaced = (keys) => {
 
 /** changesets drawn over the map while they are reviewed (review queue, My contributions) */
 export const reviewOverlay = new ReviewOverlay(tileManager);
+/** buildings from local/buildings.json, dev server only (never in a build, never uploaded) */
+export const localBuildings = new LocalBuildings(tileManager);
+export const localPins = new LocalPins(tileManager, () => localBuildings.groundTop);
+export const localPodium = new LocalPodium(tileManager, () => localBuildings.groundTop);
+if (import.meta.env.DEV) void localBuildings.load().then(() => Promise.all([localPins.load(), localPodium.load()]));
 /** Edit mode: the buildings being edited, and the transform handles */
 export const editLayer = new EditLayer(tileManager);
 export const gizmo = new Gizmo();
@@ -93,11 +103,24 @@ const DEFAULT_CAMERA = START_VIEW
   ? new THREE.Vector3(...START_VIEW.offset).add(DEFAULT_TARGET)
   : new THREE.Vector3(0, DEFAULT_EXTENT * 0.55, DEFAULT_EXTENT * 0.6);
 
+/** camera near plane (scene units): the map's, looking out from a floor, and standing on a balcony */
+const MAP_NEAR = 1;
+const FLOOR_NEAR = 0.3;
+const BALCONY_NEAR = 0.05;
+
+/** arrow keys: turn rad/s and walk scene units/s (Shift: x3); slow, for fine placement */
+const TURN_RATE = 0.2;
+const WALK_SPEED = 10;
+
+/** a standing person's eye above the floor, for the floor picker's view (m) */
+const EYE_HEIGHT_M = 2;
+
 /** camera kept across Canvas remounts */
 const savedView = { position: DEFAULT_CAMERA.clone(), target: DEFAULT_TARGET.clone() };
 
 type Controls = THREE.EventDispatcher<{ start: object; change: object }> & {
   target: THREE.Vector3;
+  maxPolarAngle: number;
   update: () => void;
 };
 
@@ -176,13 +199,14 @@ function TileLayer() {
     }
 
     tileManager.viewHeight = state.gl.domElement.height;
+    tileManager.wideView = useLocalStore.getState().levelView;
     if (tileManager.update(camera, target, state.scene, performance.now())) invalidate();
 
     // the orbit target rests on the ground (in Edit mode it may stay on what was framed, as in Blender), and the
     // camera stays above the ground
     if (controls && !cameraAnimating) {
       let moved = false;
-      const gh = useEditStore.getState().active ? null : tileManager.groundHeightAt(target.x, target.z);
+      const gh = useEditStore.getState().active || useLocalStore.getState().levelView ? null : tileManager.groundHeightAt(target.x, target.z);
       if (gh !== null && Math.abs(gh - target.y) > 0.05) {
         const step = (gh - target.y) * 0.25;
         target.y += step;
@@ -190,7 +214,7 @@ function TileLayer() {
         moved = true;
       }
       const ch = tileManager.groundHeightAt(camera.position.x, camera.position.z);
-      const clearance = useEditStore.getState().active ? EDIT_CLEARANCE : CAMERA_CLEARANCE;
+      const clearance = useEditStore.getState().active || useLocalStore.getState().levelView ? EDIT_CLEARANCE : CAMERA_CLEARANCE;
       if (ch !== null && camera.position.y < ch + clearance) {
         camera.position.y = ch + clearance;
         moved = true;
@@ -210,13 +234,19 @@ function OverlayLayers() {
   const invalidate = useThree((s) => s.invalidate);
   // the view renders on demand: every change of the edit session needs a frame
   useEffect(() => useEditStore.subscribe(() => invalidate()), [invalidate]);
-  useFrame(() => {
+  useFrame((state) => {
     reviewOverlay.update();
+    localBuildings.update();
+    localPodium.update();
+    localPins.update(state.camera as THREE.PerspectiveCamera);
     editLayer.update(useEditStore.getState());
   });
   return (
     <>
       <primitive object={reviewOverlay.group} />
+      <primitive object={localBuildings.group} />
+      <primitive object={localPodium.group} />
+      <primitive object={localPins.group} />
       <primitive object={editLayer.group} />
       <primitive object={gizmo.group} />
     </>
@@ -351,12 +381,15 @@ function Picker() {
 /** Eased camera moves: +/- zoom, fly to a searched building or a downloaded area. Dragging cancels them. */
 function CameraRig() {
   const { camera, invalidate } = useThree();
+  const gl = useThree((s) => s.gl);
   const controls = useThree((s) => s.controls) as unknown as Controls | null;
+  const levelView = useLocalStore((s) => s.levelView);
   const zoomRequest = useViewStore((s) => s.zoomRequest);
   const focusRequest = useViewStore((s) => s.focusRequest);
   const flyRequest = useViewStore((s) => s.flyRequest);
   const viewRequest = useViewStore((s) => s.viewRequest);
   const frameRequest = useViewStore((s) => s.frameRequest);
+  const levelRequest = useLocalStore((s) => s.levelRequest);
   const select = useViewStore((s) => s.select);
   const goal = useRef<{ position: THREE.Vector3; target: THREE.Vector3 } | null>(null);
 
@@ -369,6 +402,74 @@ function CameraRig() {
     controls.addEventListener("start", cancel);
     return () => controls.removeEventListener("start", cancel);
   }, [controls, camera]);
+
+  // Looking from a floor: drag (mouse or one finger) to look around from where the camera stands. A drag is a pan
+  // of the camera in the film sense: the view turns, the camera does not move (no truck, no dolly).
+  useEffect(() => {
+    if (!levelView || !controls) return;
+    const el = gl.domElement;
+    let drag: { id: number; x: number; y: number } | null = null;
+    const down = (e: PointerEvent) => {
+      if (drag || (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2)) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      goal.current = null;
+    };
+    const move = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      // the picture follows the pointer: radians per pixel from the field of view
+      const rad = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov) / el.clientHeight;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      const t = lookAround(camera.position, controls.target, -dx * rad, dy * rad);
+      controls.target.set(t.x, t.y, t.z);
+      controls.update();
+      invalidate();
+    };
+    const up = (e: PointerEvent) => {
+      if (drag && e.pointerId === drag.id) drag = null;
+    };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    return () => {
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    };
+  }, [levelView, controls, camera, gl, invalidate]);
+
+  // Arrow keys: left / right swing the view about the camera's own position, up / down dolly forward / back.
+  // Held keys move every frame (Shift: faster); the camera stops where the keys stop.
+  const arrows = useRef({ left: false, right: false, up: false, down: false, shift: false });
+  useEffect(() => {
+    const names: Record<string, keyof typeof arrows.current> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+    const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName));
+    const onKey = (e: KeyboardEvent) => {
+      arrows.current.shift = e.shiftKey;
+      const k = names[e.key];
+      if (!k || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.type === "keydown") {
+        if (typing(e.target)) return;
+        arrows.current[k] = true;
+        goal.current = null; // a held key takes over from an eased move
+        e.preventDefault();
+        invalidate();
+      } else arrows.current[k] = false;
+    };
+    const release = () => (arrows.current = { left: false, right: false, up: false, down: false, shift: false });
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", release);
+    };
+  }, [invalidate]);
 
   // remember the view for the next visit: each second, and when the page is hidden or left. During an eased
   // move that is where it is heading (leaving right after a search still opens the searched place next time).
@@ -398,7 +499,7 @@ function CameraRig() {
   };
 
   useEffect(() => {
-    if (!zoomRequest.seq || !controls) return;
+    if (!zoomRequest.seq || !controls || useLocalStore.getState().levelView) return; // no dolly while looking from a floor
     const target = goal.current?.target ?? controls.target.clone();
     const from = goal.current?.position ?? camera.position;
     const offset = from.clone().sub(target).multiplyScalar(zoomRequest.factor);
@@ -450,6 +551,41 @@ function CameraRig() {
     go(target.clone().add(dirs[viewRequest.direction].normalize().multiplyScalar(d)), target);
   }, [viewRequest]);
 
+  // Local buildings, floor picker: the camera at the floor's height (plus eye height), level, looking the way it
+  // looked (same place and distance to the target); null: back over the buildings
+  useEffect(() => {
+    if (!levelRequest.seq || !controls) return;
+    const { center } = useLocalStore.getState();
+    // standing on a balcony the walls are closer than the usual near plane (1 unit, 2.2 m): they would be cut
+    // off. Nearer walls need a finer near plane; the map keeps the usual one.
+    const cam = camera as THREE.PerspectiveCamera;
+    const near = levelRequest.height === null ? MAP_NEAR : levelRequest.unit ? BALCONY_NEAR : FLOOR_NEAR;
+    if (cam.near !== near) {
+      cam.near = near;
+      cam.updateProjectionMatrix();
+    }
+    if (levelRequest.height === null) {
+      controls.maxPolarAngle = 1.35;
+      if (center) goToPlace(center.lat, center.lng, 320);
+      return;
+    }
+    controls.maxPolarAngle = Math.PI;
+    if (levelRequest.unit) {
+      // a flat's balcony: stand on it, looking straight out
+      const pose = localBuildings.balconyPose(levelRequest.unit.building, levelRequest.unit.n, levelRequest.height);
+      if (pose) {
+        go(pose.position, pose.target);
+        return;
+      }
+    }
+    const from = goal.current?.position ?? camera.position;
+    const at = goal.current?.target ?? controls.target;
+    const ground = localBuildings.groundTop; // the ground the floors are measured from (0 without terrain)
+    const y = ground + levelRequest.height + EYE_HEIGHT_M; // building heights are drawn 1 unit = 1 m
+    const pose = floorViewPose(from, at, y);
+    go(new THREE.Vector3(pose.position.x, pose.position.y, pose.position.z), new THREE.Vector3(pose.target.x, pose.target.y, pose.target.z));
+  }, [levelRequest]);
+
   useEffect(() => {
     if (!frameRequest.seq || !controls) return;
     const center = new THREE.Vector3(frameRequest.x, frameRequest.y, frameRequest.z);
@@ -457,7 +593,7 @@ function CameraRig() {
     go(center.clone().addScaledVector(dir, Math.max(frameRequest.radius * 2.6, 25)), center);
   }, [frameRequest]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const g = goal.current;
     if (g) {
       camera.position.lerp(g.position, 0.15);
@@ -466,6 +602,24 @@ function CameraRig() {
         controls.update();
       }
       if (camera.position.distanceTo(g.position) < 0.5) goal.current = null;
+      invalidate();
+    }
+    const a = arrows.current;
+    if (controls && (a.left || a.right || a.up || a.down)) {
+      const dt = Math.min(delta, 0.1);
+      const fast = a.shift ? 3 : 1;
+      const m = keyMove(camera.position, controls.target, { turn: ((a.right ? 1 : 0) - (a.left ? 1 : 0)) * TURN_RATE * fast, walk: ((a.up ? 1 : 0) - (a.down ? 1 : 0)) * WALK_SPEED * fast }, dt);
+      // never walk into a building (a balcony's own space is open); the way out stays free
+      const blocked = a.up !== a.down && localBuildings.blocksWalk(camera.position, new THREE.Vector3(m.position.x, m.position.y, m.position.z));
+      if (blocked) {
+        // the turn still applies, from where the camera stands
+        const t = keyMove(camera.position, controls.target, { turn: ((a.right ? 1 : 0) - (a.left ? 1 : 0)) * TURN_RATE * fast, walk: 0 }, dt);
+        controls.target.set(t.target.x, t.target.y, t.target.z);
+      } else {
+        camera.position.set(m.position.x, m.position.y, m.position.z);
+        controls.target.set(m.target.x, m.target.y, m.target.z);
+      }
+      controls.update();
       invalidate();
     }
     cameraAnimating = goal.current !== null;
@@ -489,6 +643,7 @@ function DevHook() {
 export function Space({ children }: { children?: ReactNode } = {}) {
   const level = useViewStore((s) => s.level);
   const editing = useEditStore((s) => s.active);
+  const levelView = useLocalStore((s) => s.levelView);
   const dark = useThemeStore((s) => s.dark);
   const background = SCENE_COLORS[dark ? "dark" : "light"].background;
   // a night scene: dimmer lights, so dark materials stay dark under the bright city environment
@@ -506,7 +661,7 @@ export function Space({ children }: { children?: ReactNode } = {}) {
       frameloop="demand"
       dpr={dpr}
       gl={glOptions}
-      camera={{ fov: 60, near: 1, far: 6000, position: DEFAULT_CAMERA.toArray() }}
+      camera={{ fov: 60, near: MAP_NEAR, far: 6000, position: DEFAULT_CAMERA.toArray() }}
     >
       {/* adaptive resolution: lower the pixel ratio while frames are slow, restore it when they recover */}
       <PerformanceMonitor
@@ -523,7 +678,11 @@ export function Space({ children }: { children?: ReactNode } = {}) {
         enableDamping
         dampingFactor={0.12}
         screenSpacePanning={false}
-        maxPolarAngle={editing ? Math.PI / 2 - 0.01 : 1.35}
+        maxPolarAngle={editing ? Math.PI / 2 - 0.01 : levelView ? Math.PI : 1.35}
+        // looking from a floor: dragging looks around from where the camera stands (CameraRig), nothing moves it
+        enableRotate={!levelView || editing}
+        enablePan={!levelView || editing}
+        enableZoom={!levelView || editing}
         minDistance={editing ? 3 : 20}
         maxDistance={cfg.maxDistance}
       />

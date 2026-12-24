@@ -11,6 +11,7 @@
 
 import { EtagMismatch, FetchSource, PMTiles, RangeResponse, SharedPromiseCache, Source } from "pmtiles";
 import { StallError, fetchBytes, isTransient, withRetry } from "./retry";
+import { PersistentSource } from "./persistentCache";
 import { FileTileSource, TileSource, usableTileSet } from "./tileFiles";
 import { OverlayTile, fetchOverlayTile, overlayIndexCached } from "./overlay";
 import { ArchiveRpc, CachingSource, IN_WORKER, RemoteCache, RpcReply, callMain } from "./pmtilesShared";
@@ -91,10 +92,10 @@ function loadManifest(): Promise<Manifest> {
   return fetchBytes(`${DATA_URL}/manifest.json`).then((buf) => JSON.parse(new TextDecoder().decode(buf!)) as Manifest);
 }
 
-/** retries inside, cached tile bytes outside: a retried read is cached once it succeeds */
+/** retries inside, then the browser's cache (a revisited area makes no request), memory outermost: a retried read is cached once it succeeds */
 function openArchive(file: string) {
   const url = `${DATA_URL}/${file}`;
-  const source = new CachingSource(new RetrySource(url));
+  const source = new CachingSource(new PersistentSource(new RetrySource(url)));
   if (remoteCache) return new PMTiles(source, remoteCache);
   mainSources.set(url, source);
   return new PMTiles(source, mainCache!);

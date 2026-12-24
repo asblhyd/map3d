@@ -25,3 +25,6 @@ dist-ssr
 
 # TypeScript incremental build info (tsc -b)
 *.tsbuildinfo
+
+# buildings that exist only on this machine (dev server, src/three/edit/LocalBuildings.ts)
+/local/

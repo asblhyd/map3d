@@ -6,6 +6,7 @@ import { TopBar } from "@/components/ui/TopBar";
 import { SettingsPanel } from "@/components/ui/SettingsPanel";
 import { BuildingPanel } from "@/components/ui/BuildingPanel";
 import { DownloadMap } from "@/components/ui/DownloadMap";
+import { FloorPicker } from "@/components/ui/FloorPicker";
 import { MapContextMenu } from "@/components/ui/MapContextMenu";
 import { ModeBar } from "@/components/edit/ModeBar";
 import { EditToolbar } from "@/components/edit/EditToolbar";
@@ -186,6 +187,7 @@ function App() {
         onDownload={handleDownload}
       />
       <StatusPill />
+      <FloorPicker />
 
       <Credits />
     </div>

@@ -156,6 +156,10 @@ function withCoastline(material: THREE.Material, uniforms: { uLand: { value: THR
  * The ground (terrain relief and/or the land / sea map) streams the same way in z13 tiles; the optional street
  * map is drawn on those (BasemapLayer.ts).
  */
+/** floor-picker view: how far out (scene units, 1 ≈ 2.2 m: about 15 km) and how many building tiles */
+const WIDE_RADIUS = 7000;
+const WIDE_TILES = 120;
+
 export class TileManager {
   readonly group = new THREE.Group();
   readonly tiles: Record<Layer, Map<string, Tile>> = { building: new Map(), road: new Map() };
@@ -186,7 +190,7 @@ export class TileManager {
   /** ground + ground map requests have their own budget, so they never hold back the buildings */
   private groundInFlight = 0;
   private groundBudget() {
-    return Math.max(2, Math.ceil(this.config.inFlight / 2));
+    return Math.max(2, Math.ceil(this.limits.inFlight / 2));
   }
   private terrainJobs = 0;
   private wanted = new Map<string, number>(); // key -> priority (drawn)
@@ -229,6 +233,19 @@ export class TileManager {
   private lastStats = "";
   private lastCenter = new THREE.Vector3(Infinity, 0, 0);
   radius = 0;
+  /** looking out level (floor picker): the camera is near its target but sees far, so load out to the level's full radius */
+  wideView = false;
+  private wide: { from: LevelConfig; to: LevelConfig } | null = null;
+
+  /** the level's limits; looking out level (floor picker, dev server) they are widened: out to WIDE_RADIUS, WIDE_TILES tiles */
+  get limits(): LevelConfig {
+    if (!this.wideView) return this.config;
+    if (this.wide?.from !== this.config) {
+      const c = this.config;
+      this.wide = { from: c, to: { ...c, radius: Math.max(c.radius, WIDE_RADIUS), maxTiles: Math.max(c.maxTiles, WIDE_TILES), cacheTiles: Math.max(c.cacheTiles, WIDE_TILES + 40), groundTiles: Math.max(c.groundTiles, 60), inFlight: Math.max(c.inFlight, 8) } };
+    }
+    return this.wide.to;
+  }
   /** consecutive failures per load ("building:x/y", "terrain:road:x/y", "ground:t:x/y", "map:x/y") */
   private failures = new Map<string, number>();
   private retryTimer: number | null = null;
@@ -347,9 +364,9 @@ export class TileManager {
 
   /** Called every rendered frame. Returns true while more frames are needed (uploads or loads pending). */
   update(camera: THREE.PerspectiveCamera, target: THREE.Vector3, scene: THREE.Scene, now: number): boolean {
-    const cfg = this.config;
+    const cfg = this.limits;
     const dist = camera.position.distanceTo(target);
-    const R = Math.min(cfg.radius, Math.max(700, dist * 1.8));
+    const R = this.wideView ? cfg.radius : Math.min(cfg.radius, Math.max(700, dist * 1.8));
     this.radius = R;
 
     const far = R * 1.3 + dist;
@@ -432,7 +449,7 @@ export class TileManager {
     }
     cands.sort((a, b) => a.pri - b.pri);
     this.wanted.clear();
-    for (const cnd of cands.slice(0, this.config.maxTiles)) this.wanted.set(cnd.key, cnd.pri);
+    for (const cnd of cands.slice(0, this.limits.maxTiles)) this.wanted.set(cnd.key, cnd.pri);
     for (const layer of ["building", "road"] as Layer[]) {
       for (const key of this.wanted.keys()) {
         const t = this.tiles[layer].get(key);
@@ -468,7 +485,7 @@ export class TileManager {
       }
     }
     cands.sort((a, b) => a.d - b.d);
-    this.prefetch = cands.slice(0, Math.ceil(this.config.maxTiles * 0.4)).map((p) => p.key);
+    this.prefetch = cands.slice(0, Math.ceil(this.limits.maxTiles * 0.4)).map((p) => p.key);
     for (const key of this.prefetch) {
       const t = this.tiles.building.get(key);
       if (t) t.lastWanted = now;
@@ -501,7 +518,7 @@ export class TileManager {
       }
     }
     cands.sort((a, b) => a.pri - b.pri);
-    for (const cnd of cands.slice(0, this.config.groundTiles)) {
+    for (const cnd of cands.slice(0, this.limits.groundTiles)) {
       this.groundWanted.add(cnd.key);
       const g = this.ground.get(`${this.terrain ? "t" : "f"}:${cnd.key}`);
       if (g) g.lastWanted = now;
@@ -542,7 +559,7 @@ export class TileManager {
     const order = [...this.wanted].sort((a, b) => a[1] - b[1]).map(([key]) => key);
     for (const key of [...order, ...this.prefetch]) {
       for (const layer of layers) {
-        if (this.inFlight >= this.config.inFlight) return;
+        if (this.inFlight >= this.limits.inFlight) return;
         const existing = this.tiles[layer].get(key);
         if (existing && !(existing.state === "error" && this.retryDue(`${layer}:${key}`, existing.failedAt, now))) continue;
         this.load(layer, key, now);
@@ -810,7 +827,7 @@ export class TileManager {
       return { x, y };
     });
     const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.viewHeight;
-    this.streets.select(tiles, (key) => this.ground.get(`${this.terrain ? "t" : "f"}:${key}`), this.origin, camera.position, this.frustum, pixel, this.config.basemapNodes, now);
+    this.streets.select(tiles, (key) => this.ground.get(`${this.terrain ? "t" : "f"}:${key}`), this.origin, camera.position, this.frustum, pixel, this.limits.basemapNodes, now);
     this.streets.request(now);
     this.streets.evict();
   }
@@ -842,11 +859,11 @@ export class TileManager {
   private evict() {
     for (const layer of ["building", "road"] as Layer[]) {
       const map = this.tiles[layer];
-      if (map.size <= this.config.cacheTiles) continue;
+      if (map.size <= this.limits.cacheTiles) continue;
       const old = [...map.values()]
         .filter((t) => t.state !== "loading" && t.terrainState !== "pending" && !this.wanted.has(t.key) && !this.prefetch.includes(t.key))
         .sort((a, b) => a.lastWanted - b.lastWanted);
-      for (const t of old.slice(0, map.size - this.config.cacheTiles)) {
+      for (const t of old.slice(0, map.size - this.limits.cacheTiles)) {
         if (t.object) {
           this.group.remove(t.object);
           t.object.geometry.dispose();
@@ -856,7 +873,7 @@ export class TileManager {
         if (this.hover?.tile === t) this.setHover(null);
       }
     }
-    const maxGround = this.config.groundTiles * 2;
+    const maxGround = this.limits.groundTiles * 2;
     if (this.ground.size > maxGround) {
       const active = this.terrain ? "t" : "f";
       const old = [...this.ground.values()]
