@@ -1,6 +1,6 @@
-// Buildings that exist only on this machine (dev server): extruded footprints read from local/buildings.json,
-// e.g. a project that is not built yet. Nothing here is uploaded or sent to the API; the file is served by the
-// dev server only (vite.config.ts) and is never part of a build. Drawn like the review overlay (solids.ts).
+// Buildings that are not in the map tiles (the Legacy project): extruded footprints read from public/data/legacy.json,
+// e.g. a project that is not built yet. Nothing here is uploaded or sent to the API; the file is a static file of the
+// site. Drawn like the review overlay (solids.ts).
 
 import * as THREE from "three";
 import { prismToMesh, type MeshData } from "@/contrib/mesh";
@@ -177,9 +177,7 @@ export class LocalBuildings {
     this.group.name = "local-buildings";
   }
 
-  /** dev server only: the file is not there in a build */
-  async load(url = "/__local/buildings.json") {
-    if (!import.meta.env.DEV) return;
+  async load(url = "/data/legacy.json") {
     const res = await fetch(url);
     if (!res.ok) return;
     const file = (await res.json()) as LocalFile;

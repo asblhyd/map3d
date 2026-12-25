@@ -17,10 +17,10 @@ export const START_VIEW = embedStart.view ?? localStartView(loadLastView());
 
 /**
  * Dev server with local buildings (local/buildings.json): open over them, unless the last visit was already
- * within 2 km of them (so looking around there is kept). `localStart` is null in a build.
+ * within 2 km of them (so looking around there is kept). `localStart` is null without the project file.
  */
 function localStartView(last: LastView | null): LastView | null {
-  if (!import.meta.env.DEV || !localStart) return last;
+  if (!localStart) return last;
   if (last) {
     const m = 111320;
     const near = Math.hypot((last.lat - localStart.lat) * m, (last.lng - localStart.lng) * m * Math.cos((localStart.lat * Math.PI) / 180)) < 2000;

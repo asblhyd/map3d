@@ -50,7 +50,7 @@ export const reviewOverlay = new ReviewOverlay(tileManager);
 export const localBuildings = new LocalBuildings(tileManager);
 export const localPins = new LocalPins(tileManager, () => localBuildings.groundTop);
 export const localPodium = new LocalPodium(tileManager, () => localBuildings.groundTop);
-if (import.meta.env.DEV) void localBuildings.load().then(() => Promise.all([localPins.load(), localPodium.load()]));
+void localBuildings.load().then(() => Promise.all([localPins.load(), localPodium.load()]));
 /** Edit mode: the buildings being edited, and the transform handles */
 export const editLayer = new EditLayer(tileManager);
 export const gizmo = new Gizmo();

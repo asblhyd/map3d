@@ -42,7 +42,7 @@ export function FloorPicker() {
   const viewFromFloor = useLocalStore((s) => s.viewFromFloor);
   const [floor, setFloor] = useState(NONE); // "group:index"
   const [unit, setUnit] = useState(NONE); // "building|n"
-  if (!import.meta.env.DEV || !groups.length) return null;
+  if (!groups.length) return null;
 
   // the units are in the towers; their floors are the group with the most floors (clubhouse floors map by number)
   const towers = groups.reduce((a, g) => (g.floors.length > a.floors.length ? g : a));

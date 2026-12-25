@@ -1,4 +1,4 @@
-// Dev server only: floating pins for landmarks around the project (local/buildings.json `pins`), seen from the
+// Floating pins for landmarks around the project (public/data/legacy.json `pins`), seen from the
 // buildings: a white label card with the landmark's symbol, its name, and its distance and direction from the
 // project, and a line down to the ground at the landmark.
 //
@@ -143,9 +143,7 @@ export class LocalPins {
     this.group.name = "local-pins";
   }
 
-  /** dev server only */
-  async load(url = "/__local/buildings.json") {
-    if (!import.meta.env.DEV) return;
+  async load(url = "/data/legacy.json") {
     const res = await fetch(url);
     if (!res.ok) return;
     const file = (await res.json()) as { pins?: Pin[] };

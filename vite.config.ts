@@ -5,7 +5,6 @@ import react from "@vitejs/plugin-react";
 import dts from "vite-plugin-dts";
 
 const page = (file: string) => fileURLToPath(new URL(file, import.meta.url));
-let isBuild = false;
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -13,31 +12,13 @@ export default defineConfig({
   build: { rollupOptions: { input: { main: page("./index.html"), embed: page("./embed.html") } } },
   plugins: [
     {
-      // local/buildings.json (gitignored) is served by the dev server only: it is not in public/, so a build never contains it
-      name: "local-buildings",
-      configResolved(c) {
-        isBuild = c.command === "build";
-      },
-      configureServer(server) {
-        server.middlewares.use("/__local/buildings.json", async (_req, res) => {
-          try {
-            const body = await readFile(page("./local/buildings.json"));
-            res.setHeader("content-type", "application/json");
-            res.setHeader("cache-control", "no-store");
-            res.end(body);
-          } catch {
-            res.statusCode = 404;
-            res.end();
-          }
-        });
-      },
-      // `virtual:local-start`: where the local buildings are (the app opens there), null in a build or without the file
+      // the Legacy project (public/data/legacy.json, served as a static file): `virtual:local-start` is where it is
+      name: "legacy-project",
       resolveId: (id) => (id === "virtual:local-start" ? "\0virtual:local-start" : undefined),
       async load(id) {
         if (id !== "\0virtual:local-start") return;
-        if (isBuild) return "export default null";
         try {
-          const file = page("./local/buildings.json");
+          const file = page("./public/data/legacy.json");
           this.addWatchFile(file);
           const { buildings } = JSON.parse(await readFile(file, "utf8")) as { buildings: { footprint?: number[][]; parts?: { footprint: number[][] }[] }[] };
           const pts = buildings.flatMap((b) => (b.parts ?? [b as { footprint: number[][] }]).flatMap((p) => p.footprint));

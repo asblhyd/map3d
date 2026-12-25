@@ -1,4 +1,4 @@
-// Dev server only: the podium of the local project (local/buildings.json `podium`, traced from the landscape plan by
+// The podium of the Legacy project (public/data/legacy.json `podium`, traced from the landscape plan by
 // local/podium-from-plan.mjs): the deck the towers stand on, the roads, lawns, courts, plazas, play areas, ponds,
 // gazebos, gates, trees. Flat areas are drawn a few centimetres apart in the order
 // of LAYER (with a depth offset, so they do not flicker from far away); a few have a height (steps, cabins, boards).
@@ -67,9 +67,7 @@ export class LocalPodium {
     this.group.name = "local-podium";
   }
 
-  /** dev server only: the file is not there in a build */
-  async load(url = "/__local/buildings.json") {
-    if (!import.meta.env.DEV) return;
+  async load(url = "/data/legacy.json") {
     const res = await fetch(url);
     if (!res.ok) return;
     const file = (await res.json()) as { podium?: PodiumFile };
