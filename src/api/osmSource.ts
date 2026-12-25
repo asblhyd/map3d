@@ -17,7 +17,7 @@ import { OverlayTile, fetchOverlayTile, overlayIndexCached } from "./overlay";
 import { ArchiveRpc, CachingSource, IN_WORKER, RemoteCache, RpcReply, callMain } from "./pmtilesShared";
 import { EncodedMesh, MeshData, decodeMesh } from "@/contrib/mesh";
 
-const DATA_URL = (import.meta.env.VITE_OSM_DATA_URL ?? "https://cdn.map3d.fleet.im").replace(/\/+$/, "");
+const DATA_URL = (import.meta.env.VITE_OSM_DATA_URL ?? "/data").replace(/\/+$/, "");
 const ZOOM = 14;
 const MAX_TILES = 2500;
 const CONCURRENCY = 8;

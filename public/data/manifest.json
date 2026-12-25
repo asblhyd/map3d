@@ -1,0 +1,10 @@
+{
+  "version": "local",
+  "buildings": "buildings.pmtiles",
+  "roads": "roads.pmtiles",
+  "osmTimestamp": "2026-11-16T01:00:05Z",
+  "format": "map3d-osm-json",
+  "formatVersion": 1,
+  "zoom": 14,
+  "water": "water.pmtiles"
+}

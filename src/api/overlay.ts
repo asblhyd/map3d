@@ -8,7 +8,7 @@ import { API_URL } from "./auth";
 import { fetchBytes } from "./retry";
 import type { EncodedMesh } from "@/contrib/mesh";
 
-const DATA_URL = (import.meta.env.VITE_OSM_DATA_URL ?? "https://cdn.map3d.fleet.im").replace(/\/+$/, "");
+const DATA_URL = (import.meta.env.VITE_OSM_DATA_URL ?? "/data").replace(/\/+$/, "");
 export const OVERLAY_URL = (import.meta.env.VITE_OVERLAY_URL ?? (import.meta.env.DEV ? `${API_URL}/overlay` : `${DATA_URL}/overlay`)).replace(/\/+$/, "");
 
 export type OverlayIndex = { rev: number; tiles: Record<string, number> };
