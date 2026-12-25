@@ -5,7 +5,7 @@
 // Nothing here is uploaded or sent to the API.
 
 import * as THREE from "three";
-import { toScene } from "../tiles/geo";
+import { H_UNIT_M, TRUE_Y, toScene } from "../tiles/geo";
 import type { TileManager } from "../tiles/TileManager";
 import { clearGroup, solidMaterial } from "./solids";
 
@@ -51,6 +51,9 @@ export const KINDS: Record<string, { color: string; layer: number }> = {
 };
 /** the height step between layers (m) */
 const LAYER_STEP = 0.03;
+
+/** a horizontal size in m as scene units (heights are in m: the group squeezes them to TRUE_Y about the ground) */
+const h = (m: number) => m / H_UNIT_M;
 
 const TREE_COLORS = ["#3f7d34", "#4b8c3a", "#35702f", "#5a9a42", "#2f6b3a"];
 
@@ -99,6 +102,8 @@ export class LocalPodium {
   private build(file: PodiumFile, ground: number, pbr: boolean) {
     this.dispose();
     const top = ground + file.level;
+    this.group.scale.y = TRUE_Y;
+    this.group.position.y = ground * (1 - TRUE_Y);
     for (const a of file.areas) {
       const kind = KINDS[a.kind] ?? { color: "#cccccc", layer: 3 };
       const pts = a.ring.map((p) => this.scene(p));
@@ -124,16 +129,16 @@ export class LocalPodium {
     const floor = this.material("gazebo-floor", "#e2dccf", 1, pbr);
     for (const g of file.gazebos) {
       const [x, z] = this.scene(g.at);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(g.r, g.r, 0.25, 6), floor);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(h(g.r), h(g.r), 0.25, 6), floor);
       base.position.set(x, top + 0.12, z);
       this.group.add(base);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.8, 6), wood);
-        post.position.set(x + Math.cos(a) * g.r * 0.85, top + 1.65, z + Math.sin(a) * g.r * 0.85);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(h(0.12), h(0.12), 2.8, 6), wood);
+        post.position.set(x + Math.cos(a) * h(g.r) * 0.85, top + 1.65, z + Math.sin(a) * h(g.r) * 0.85);
         this.group.add(post);
       }
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(g.r * 1.15, 1.4, 6), roof);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(h(g.r) * 1.15, 1.4, 6), roof);
       cap.position.set(x, top + 2.8 + 0.7, z);
       this.group.add(cap);
     }
@@ -146,12 +151,12 @@ export class LocalPodium {
       const [ax, az] = this.scene(p.a);
       const [bx, bz] = this.scene(p.b);
       for (const [x, z] of [[ax, az], [bx, bz]]) {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.7, p.h, 0.7), stone);
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(h(0.7), p.h, h(0.7)), stone);
         pillar.position.set(x, top + p.h / 2, z);
         this.group.add(pillar);
       }
       const len = Math.hypot(bx - ax, bz - az);
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.6, 0.6), stone);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.6, h(0.6)), stone);
       beam.position.set((ax + bx) / 2, top + p.h - 0.3, (az + bz) / 2);
       beam.rotation.y = -Math.atan2(bz - az, bx - ax);
       this.group.add(beam);
@@ -162,7 +167,7 @@ export class LocalPodium {
     const n = file.trees.length;
     if (!n) return;
     const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), solidMaterial(pbr, { color: "#ffffff" }), n);
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.25, 1, 6), this.material("trunk", "#6b4e37", 0, pbr), n);
+    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(h(0.18), h(0.25), 1, 6), this.material("trunk", "#6b4e37", 0, pbr), n);
     this.materials.set("crown", crown.material as THREE.Material);
     const m = new THREE.Matrix4();
     const color = new THREE.Color();
@@ -171,7 +176,7 @@ export class LocalPodium {
       const trunkH = r * 0.9;
       m.compose(new THREE.Vector3(x, top + trunkH / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, trunkH, 1));
       trunk.setMatrixAt(i, m);
-      m.compose(new THREE.Vector3(x, top + trunkH + r * 0.7, z), new THREE.Quaternion(), new THREE.Vector3(r, r * 0.85, r));
+      m.compose(new THREE.Vector3(x, top + trunkH + r * 0.7, z), new THREE.Quaternion(), new THREE.Vector3(h(r), r * 0.85, h(r)));
       crown.setMatrixAt(i, m);
       crown.setColorAt(i, color.set(TREE_COLORS[i % TREE_COLORS.length]));
     });

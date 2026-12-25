@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { prismToMesh, type MeshData } from "@/contrib/mesh";
 import type { LngLat } from "@/contrib/validate";
 import localStart from "virtual:local-start";
+import { TRUE_Y } from "../tiles/geo";
 import { useLocalStore, type FloorGroup, type UnitGroup } from "@/state/localStore";
 import type { TileManager } from "../tiles/TileManager";
 import { triangulateMesh } from "../meshGeometry";
@@ -206,11 +207,13 @@ export class LocalBuildings {
   private recessMaterials(pbr: boolean) {
     if (!this.recess) {
       const reveal = solidMaterial(pbr, { vertexColors: true, side: THREE.DoubleSide });
-      const pane = solidMaterial(pbr, { color: "#4c5260", side: THREE.DoubleSide });
+      // real glass: a light sky-blue tint with a little reflection (not near-black), so rooms read as lit behind it
+      const pane = solidMaterial(pbr, { color: "#a9cfe3", side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
       if (pane instanceof THREE.MeshStandardMaterial) {
-        pane.metalness = 0.5;
-        pane.roughness = 0.2;
-      }
+        pane.metalness = 0.1;
+        pane.roughness = 0.08;
+        pane.emissive = new THREE.Color("#35546a");
+      } else if (pane instanceof THREE.MeshLambertMaterial) pane.emissive = new THREE.Color("#35546a");
       this.recess = [reveal, pane];
     }
     return this.recess;
@@ -259,7 +262,7 @@ export class LocalBuildings {
         if (!span) continue;
         const u = span.x0 + span.w / 2;
         const inset = Math.min(behindRailing, (o.d ?? DEPTH.balcony) - 0.3);
-        const y = (this.groundOf.get(building)?.[1] ?? 0) + height + eye;
+        const y = (this.groundOf.get(building)?.[1] ?? 0) + (height + eye) * TRUE_Y;
         const at = (back: number) => new THREE.Vector3(f.ax + f.ex * u - f.nx * back, y, f.az + f.ez * u - f.nz * back).applyMatrix4(frameMatrix(this.tm.origin, s.mesh.anchor));
         return { position: at(inset), target: at(-reach) };
       }
@@ -285,7 +288,7 @@ export class LocalBuildings {
       let top = 0;
       for (let i = 0; i < s.mesh.verts.length; i += 3) top = Math.max(top, s.mesh.verts[i + 1]);
       const ground = this.groundOf.get(s.owner)?.[0] ?? 0;
-      if (p.y > ground + top) continue;
+      if (p.y > ground + top * TRUE_Y) continue;
       let inside = false;
       for (let i = 0, j = n - 1; i < n; j = i++) {
         const [xi, zi, xj, zj] = [s.mesh.verts[3 * i], s.mesh.verts[3 * i + 2], s.mesh.verts[3 * j], s.mesh.verts[3 * j + 2]];
@@ -372,6 +375,9 @@ export class LocalBuildings {
       this.group.add(solid, lines);
     }
     if (groundReady) this.groundTop = Number.isFinite(top) ? top : 0;
+    // true proportions: heights (meshes are baked in m above the ground) are squeezed to TRUE_Y about the ground
+    this.group.scale.y = TRUE_Y;
+    this.group.position.y = this.groundTop * (1 - TRUE_Y);
     this.built = { originId: this.tm.originId, terrain: this.tm.terrain, ground: groundReady, at: now };
   }
 }

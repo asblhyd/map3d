@@ -7,12 +7,9 @@ export type ThemeChoice = "system" | "light" | "dark";
 const KEY = "map3d.theme";
 const media = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
+/** always light: there is no setting to change it */
 function loadChoice(): ThemeChoice {
-  try {
-    const v = localStorage.getItem(KEY);
-    if (v === "light" || v === "dark" || v === "system") return v;
-  } catch {}
-  return "system";
+  return "light";
 }
 
 const resolve = (choice: ThemeChoice) => choice === "dark" || (choice === "system" && !!media?.matches);

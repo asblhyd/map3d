@@ -21,10 +21,10 @@ type Ground = { terrain: boolean; groundMap: boolean; streetMap: boolean };
 function loadGround(): Ground {
   try {
     const v = JSON.parse(localStorage.getItem(GROUND_KEY) ?? "null");
-    // streetMap is newer than the rest: off unless it was switched on
-    if (v && typeof v.terrain === "boolean" && typeof v.groundMap === "boolean") return { terrain: v.terrain, groundMap: v.groundMap, streetMap: v.streetMap === true };
+    // the street map is always on (there is no setting to turn it off)
+    if (v && typeof v.terrain === "boolean" && typeof v.groundMap === "boolean") return { terrain: v.terrain, groundMap: v.groundMap, streetMap: true };
   } catch {}
-  return { terrain: true, groundMap: true, streetMap: false };
+  return { terrain: true, groundMap: true, streetMap: true };
 }
 
 function saveGround({ terrain, groundMap, streetMap }: Ground) {

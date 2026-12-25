@@ -1,11 +1,9 @@
 import { css } from "@emotion/react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
-import { Space, goToPlace, tileManager } from "../three/Space";
+import { Space, tileManager } from "../three/Space";
 import { TopBar } from "@/components/ui/TopBar";
-import { SettingsPanel } from "@/components/ui/SettingsPanel";
 import { BuildingPanel } from "@/components/ui/BuildingPanel";
-import { DownloadMap } from "@/components/ui/DownloadMap";
 import { FloorPicker } from "@/components/ui/FloorPicker";
 import { MapContextMenu } from "@/components/ui/MapContextMenu";
 import { ModeBar } from "@/components/edit/ModeBar";
@@ -20,9 +18,6 @@ import { useViewStore } from "@/state/viewStore";
 import { useAuthStore } from "@/state/authStore";
 import { useContribStore } from "@/state/contribStore";
 import { changedDrafts, useEditStore } from "@/state/editStore";
-import { BBox } from "@/api/osmSource";
-import { exportAreaGLB } from "@/three/exportArea";
-import { toScene } from "@/three/tiles/geo";
 
 function StatusPill() {
   const { tiles, loading, failed } = useAreaStore((s) => s.stats);
@@ -72,10 +67,6 @@ function StatusPill() {
 }
 
 function App() {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [downloadOpen, setDownloadOpen] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState(false);
   const select = useViewStore((s) => s.select);
 
   // who is signed in (GitHub, via the map3d API); also reads ?auth=… after coming back from GitHub
@@ -105,22 +96,13 @@ function App() {
       if (useEditStore.getState().active) return; // Edit mode steps back on its own (three/edit/EditInput.tsx)
       const contrib = useContribStore.getState();
       contrib.setPanel(null);
-      setSettingsOpen(false);
-      if (!downloading) setDownloadOpen(false);
       select(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [downloading, select]);
+  }, [select]);
 
-  // Edit mode takes over the screen: the download panel closes; leaving the page warns about unsent changes
-  const editing = useEditStore((s) => s.active);
-  useEffect(() => {
-    if (editing) {
-      setDownloadOpen(false);
-      setSettingsOpen(false);
-    }
-  }, [editing]);
+  // leaving the page warns about unsent changes of Edit mode
   useEffect(() => {
     const onLeave = (e: BeforeUnloadEvent) => {
       const s = useEditStore.getState();
@@ -134,44 +116,11 @@ function App() {
     if (authStatus !== "signedIn" && useEditStore.getState().active) useEditStore.getState().exit(true);
   }, [authStatus]);
 
-  const handleDownload = async (bbox: BBox) => {
-    setDownloading(true);
-    setDownloadError(false);
-    try {
-      // the file follows the settings: roads only when shown, terrain (and buildings on it) when on
-      const { showRoads, terrain } = useViewStore.getState();
-      await exportAreaGLB(bbox, { roads: showRoads, terrain });
-      setDownloadOpen(false);
-      // show the downloaded area in the 3D view
-      const lat = (bbox.south + bbox.north) / 2;
-      const lng = (bbox.west + bbox.east) / 2;
-      const [x, z] = toScene(tileManager.origin, lat, lng);
-      const [ex, ez] = toScene(tileManager.origin, bbox.north, bbox.east);
-      goToPlace(lat, lng, Math.max(300, Math.hypot(ex - x, ez - z) * 1.6));
-    } catch (err) {
-      console.error("Download failed:", err);
-      setDownloadError(true);
-    } finally {
-      setDownloading(false);
-    }
-  };
-
   return (
     <div css={css({ position: "fixed", inset: 0 })}>
       <Space />
 
-      <TopBar
-        settingsOpen={settingsOpen}
-        onToggleSettings={() => setSettingsOpen((v) => !v)}
-        downloadOpen={downloadOpen}
-        onToggleDownload={() => {
-          setSettingsOpen(false);
-          setDownloadError(false);
-          setDownloadOpen((v) => !v);
-        }}
-        downloading={downloading}
-      />
-      <SettingsPanel open={settingsOpen} />
+      <TopBar />
       <BuildingPanel />
       <ContributionsPanel />
       <ModeBar />
@@ -179,13 +128,6 @@ function App() {
       <EditToolbar />
       <EditDialogs />
       <MapContextMenu />
-      <DownloadMap
-        open={downloadOpen}
-        busy={downloading}
-        error={downloadError}
-        onClose={() => setDownloadOpen(false)}
-        onDownload={handleDownload}
-      />
       <StatusPill />
       <FloorPicker />
 

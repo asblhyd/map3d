@@ -11,7 +11,7 @@ import { toScene } from "../tiles/geo";
 import type { TileManager } from "../tiles/TileManager";
 import { useLocalStore } from "@/state/localStore";
 
-export type Pin = { id: string; name: string; lat: number; lng: number; kind: "water" | "campus" | "river" };
+export type Pin = { id: string; name: string; lat: number; lng: number; kind: "water" | "campus" | "river" | "racing" | "government" | "temple" | "stadium" };
 
 /** where a pin hangs above the buildings' ground (m, 1 vertical unit = 1 m) */
 const HEIGHT_M = 300;
@@ -22,6 +22,10 @@ const COLORS: Record<Pin["kind"], string> = {
   water: "#1e88e5",
   campus: "#a02c45",
   river: "#00a08a",
+  racing: "#7b5ea7",
+  government: "#c77800",
+  temple: "#e4572e",
+  stadium: "#2e7d32",
 };
 
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
@@ -72,6 +76,48 @@ function glyph(g: Ctx, kind: Pin["kind"], cx: number, cy: number, r: number, col
     g.moveTo(r, -r * 0.2);
     g.lineTo(r, r * 0.45);
     g.stroke();
+  } else if (kind === "racing") {
+    // a horseshoe, open at the top, with its nail holes
+    g.lineWidth = r * 0.3;
+    g.beginPath();
+    g.arc(0, r * 0.1, r * 0.62, -Math.PI / 2 + 0.7, (3 * Math.PI) / 2 - 0.7);
+    g.stroke();
+    for (const a of [0.5, 1.0, 1.5, 2.0, 2.5]) {
+      const t = Math.PI / 2 + 0.7 + a - 1.2 + 0.0;
+      g.beginPath();
+      g.arc(Math.cos(t) * r * 0.62, r * 0.1 + Math.sin(t) * r * 0.62, r * 0.06, 0, Math.PI * 2);
+      g.fillStyle = "#7b5ea7";
+      g.fill();
+    }
+  } else if (kind === "government") {
+    // a pedimented building on columns
+    g.beginPath();
+    g.moveTo(-r, -r * 0.25);
+    g.lineTo(0, -r * 0.85);
+    g.lineTo(r, -r * 0.25);
+    g.closePath();
+    g.fill();
+    for (const x of [-0.7, -0.23, 0.23, 0.7]) g.fillRect(x * r - r * 0.09, -r * 0.1, r * 0.18, r * 0.65);
+    g.fillRect(-r, r * 0.6, r * 2, r * 0.18);
+  } else if (kind === "temple") {
+    // a stepped tower (shikhara) on a base
+    for (const [w, y, h] of [[0.95, 0.35, 0.3], [0.7, 0.05, 0.3], [0.45, -0.25, 0.3]]) g.fillRect(-w * r, y * r, w * 2 * r, h * r);
+    g.beginPath();
+    g.moveTo(-r * 0.3, -r * 0.25);
+    g.lineTo(0, -r * 0.85);
+    g.lineTo(r * 0.3, -r * 0.25);
+    g.closePath();
+    g.fill();
+    g.fillRect(-r, r * 0.65, r * 2, r * 0.16);
+  } else if (kind === "stadium") {
+    // an oval arena with its pitch
+    g.lineWidth = r * 0.2;
+    g.beginPath();
+    g.ellipse(0, 0, r * 0.95, r * 0.65, 0, 0, Math.PI * 2);
+    g.stroke();
+    g.beginPath();
+    g.ellipse(0, 0, r * 0.45, r * 0.28, 0, 0, Math.PI * 2);
+    g.fill();
   } else {
     g.lineWidth = r * 0.3;
     g.beginPath();
@@ -94,7 +140,7 @@ function roundRect(g: Ctx, x: number, y: number, w: number, h: number, r: number
 }
 
 /** the card: a badge with the symbol, the name and the distance; the tail's tip is the bottom edge of the canvas */
-function drawCard(pin: Pin, sub: string) {
+export function drawCard(pin: Pin, sub: string) {
   const canvas = document.createElement("canvas");
   canvas.width = 620;
   canvas.height = 190;

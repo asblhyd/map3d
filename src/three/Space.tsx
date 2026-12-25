@@ -10,7 +10,7 @@ import { useContribStore } from "@/state/contribStore";
 import { LEVELS } from "./tiles/levels";
 import { SCENE_COLORS, TileManager } from "./tiles/TileManager";
 import { useThemeStore } from "@/state/theme";
-import { fromScene, makeOrigin, toScene } from "./tiles/geo";
+import { H_UNIT_M, TRUE_Y, fromScene, makeOrigin, toScene } from "./tiles/geo";
 import { fetchOverlayIndex, primeOverlayIndex } from "@/api/overlay";
 import { ReviewOverlay } from "./edit/ReviewOverlay";
 import { LocalBuildings } from "./edit/LocalBuildings";
@@ -227,6 +227,32 @@ function TileLayer() {
   });
 
   return <primitive object={tileManager.group} />;
+}
+
+/** localhost only: a readout of the camera's height in the top left corner (written to the DOM each frame, no React state) */
+const DEBUG_ALTITUDE = typeof location !== "undefined" && (location.hostname === "localhost" || location.hostname === "127.0.0.1");
+
+function AltitudeReadout() {
+  const el = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!DEBUG_ALTITUDE) return;
+    const div = document.createElement("div");
+    div.style.cssText = "position:fixed;top:8px;left:8px;z-index:100;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,.7);color:#fff;font:12px/1.4 ui-monospace,monospace;pointer-events:none;white-space:pre";
+    document.body.appendChild(div);
+    el.current = div;
+    return () => {
+      div.remove();
+      el.current = null;
+    };
+  }, []);
+  useFrame((state) => {
+    if (!el.current) return;
+    const y = state.camera.position.y;
+    // elevation is drawn at true scale (1 unit = H_UNIT_M m); the project's floors are measured from its ground
+    const ground = localBuildings.groundTop;
+    el.current.textContent = `camera altitude\n${((y - ground) * H_UNIT_M).toFixed(1)} m above project ground\n${(y * H_UNIT_M).toFixed(1)} m above sea level\ny = ${y.toFixed(2)} units`;
+  });
+  return null;
 }
 
 /** layers drawn next to the tiles (never inside tileManager.group: a rebase empties that) */
@@ -581,7 +607,7 @@ function CameraRig() {
     const from = goal.current?.position ?? camera.position;
     const at = goal.current?.target ?? controls.target;
     const ground = localBuildings.groundTop; // the ground the floors are measured from (0 without terrain)
-    const y = ground + levelRequest.height + EYE_HEIGHT_M; // building heights are drawn 1 unit = 1 m
+    const y = ground + (levelRequest.height + EYE_HEIGHT_M) * TRUE_Y; // the project is drawn at true proportions
     const pose = floorViewPose(from, at, y);
     go(new THREE.Vector3(pose.position.x, pose.position.y, pose.position.z), new THREE.Vector3(pose.target.x, pose.target.y, pose.target.z));
   }, [levelRequest]);
@@ -634,7 +660,7 @@ function CameraRig() {
 function DevHook() {
   const get = useThree((s) => s.get);
   useEffect(() => {
-    if (import.meta.env.DEV) Object.assign(window as any, { __r3f: { get }, __tiles: tileManager, __areaStore: useAreaStore, __viewStore: useViewStore, __goToPlace: goToPlace, __editStore: useEditStore, __editLayer: editLayer, __reviewOverlay: reviewOverlay });
+    if (import.meta.env.DEV) Object.assign(window as any, { __r3f: { get }, __tiles: tileManager, __areaStore: useAreaStore, __viewStore: useViewStore, __goToPlace: goToPlace, __editStore: useEditStore, __editLayer: editLayer, __reviewOverlay: reviewOverlay, __localBuildings: localBuildings, __localStore: useLocalStore });
   }, [get]);
   return null;
 }
@@ -688,6 +714,7 @@ export function Space({ children }: { children?: ReactNode } = {}) {
       />
       <TileLayer />
       <OverlayLayers />
+      <AltitudeReadout />
       {children}
       <Picker />
       <EditInput />

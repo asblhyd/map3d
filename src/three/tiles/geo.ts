@@ -65,6 +65,13 @@ export const M_PER_DEG = (Math.PI * 6371008.8) / 180;
 export const H_UNIT_M = M_PER_DEG / SCALE;
 
 /**
+ * Scene y per real meter for the Legacy project (the local buildings and the podium), which is drawn at true
+ * proportions: the map draws heights exaggerated (1 unit = 1 m, a horizontal unit is ~2.2 m), which stretches every
+ * floor and balcony of a facade ~2.2x taller than it is wide.
+ */
+export const TRUE_Y = 1 / H_UNIT_M;
+
+/**
  * Building vertices up to this high (m) stand on the ground. On terrain they go down to the LOWEST ground
  * under the building, every other vertex is lifted to the HIGHEST (the plinth stretches, the rest keeps
  * its shape): see computeBuildingBases.

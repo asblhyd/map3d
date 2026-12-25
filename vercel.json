@@ -1,0 +1,7 @@
+{
+  "headers": [
+    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/data/manifest.json", "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }] },
+    { "source": "/data/(.*).pmtiles", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }, { "key": "Accept-Ranges", "value": "bytes" }] }
+  ]
+}
