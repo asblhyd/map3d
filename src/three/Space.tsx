@@ -113,7 +113,7 @@ const TURN_RATE = 0.2;
 const WALK_SPEED = 10;
 
 /** a standing person's eye above the floor, for the floor picker's view (m) */
-const EYE_HEIGHT_M = 2;
+const EYE_HEIGHT_M = 1.8;
 
 /** camera kept across Canvas remounts */
 const savedView = { position: DEFAULT_CAMERA.clone(), target: DEFAULT_TARGET.clone() };
@@ -131,6 +131,8 @@ const REBASE_DISTANCE = 20000;
 /** the camera never goes lower than this above the ground (scene units); Edit mode lets it come closer */
 const CAMERA_CLEARANCE = 12;
 const EDIT_CLEARANCE = 2;
+/** standing on a floor: only the ground itself is kept out of the eye (units; the eye is 1.8 m up, ~0.8 units) */
+const FLOOR_CLEARANCE = 0.3;
 
 function TileLayer() {
   const { scene, gl, invalidate } = useThree();
@@ -214,7 +216,7 @@ function TileLayer() {
         moved = true;
       }
       const ch = tileManager.groundHeightAt(camera.position.x, camera.position.z);
-      const clearance = useEditStore.getState().active || useLocalStore.getState().levelView ? EDIT_CLEARANCE : CAMERA_CLEARANCE;
+      const clearance = useLocalStore.getState().levelView ? FLOOR_CLEARANCE : useEditStore.getState().active ? EDIT_CLEARANCE : CAMERA_CLEARANCE;
       if (ch !== null && camera.position.y < ch + clearance) {
         camera.position.y = ch + clearance;
         moved = true;
@@ -497,6 +499,17 @@ function CameraRig() {
     };
   }, [invalidate]);
 
+  // the on-screen pad (phones): a pressed button takes over from an eased move and wakes the frame loop
+  useEffect(
+    () =>
+      useLocalStore.subscribe((s, prev) => {
+        if (s.pad === prev.pad) return;
+        if (s.pad.left || s.pad.right || s.pad.up || s.pad.down) goal.current = null;
+        invalidate();
+      }),
+    [invalidate],
+  );
+
   // remember the view for the next visit: each second, and when the page is hidden or left. During an eased
   // move that is where it is heading (leaving right after a search still opens the searched place next time).
   // The target and the origin change together (rebase), so reading both here is always consistent.
@@ -630,7 +643,8 @@ function CameraRig() {
       if (camera.position.distanceTo(g.position) < 0.5) goal.current = null;
       invalidate();
     }
-    const a = arrows.current;
+    const pad = useLocalStore.getState().pad;
+    const a = { left: arrows.current.left || pad.left, right: arrows.current.right || pad.right, up: arrows.current.up || pad.up, down: arrows.current.down || pad.down, shift: arrows.current.shift };
     if (controls && (a.left || a.right || a.up || a.down)) {
       const dt = Math.min(delta, 0.1);
       const fast = a.shift ? 3 : 1;

@@ -251,7 +251,7 @@ export class LocalBuildings {
    * the building's ground floor datum plus the eye height, looking straight out (scene coordinates). Null when
    * that building has no balcony with that unit number.
    */
-  balconyPose(building: string, unit: number, height: number, eye = 2, behindRailing = 0.8, reach = 100) {
+  balconyPose(building: string, unit: number, height: number, eye = 1.8, behindRailing = 0.8, reach = 100) {
     for (const s of this.shapes) {
       if (s.owner !== building || s.facade?.kind !== "plaster") continue;
       for (let k = 0; k < s.facade.walls.length; k++) {

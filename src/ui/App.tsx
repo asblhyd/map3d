@@ -5,6 +5,7 @@ import { Space, tileManager } from "../three/Space";
 import { TopBar } from "@/components/ui/TopBar";
 import { BuildingPanel } from "@/components/ui/BuildingPanel";
 import { FloorPicker } from "@/components/ui/FloorPicker";
+import { MovePad } from "@/components/ui/MovePad";
 import { MapContextMenu } from "@/components/ui/MapContextMenu";
 import { ModeBar } from "@/components/edit/ModeBar";
 import { EditToolbar } from "@/components/edit/EditToolbar";
@@ -130,6 +131,7 @@ function App() {
       <MapContextMenu />
       <StatusPill />
       <FloorPicker />
+      <MovePad />
 
       <Credits />
     </div>
